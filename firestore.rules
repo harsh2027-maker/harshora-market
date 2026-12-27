@@ -1,0 +1,64 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.enabled == true;
+    }
+
+    match /admins/{uid} {
+      allow get: if signedIn() && request.auth.uid == uid;
+      allow list, create, update, delete: if false;
+    }
+
+    match /orders/{orderId} {
+      allow create: if request.resource.data.keys().hasOnly([
+          'orderId', 'type', 'itemTitle', 'price', 'customerName', 'phone',
+          'instagram', 'address', 'notes', 'status', 'paymentStatus',
+          'upiId', 'createdAt'
+        ])
+        && request.resource.data.orderId == orderId
+        && request.resource.data.type in ['artwork', 'custom']
+        && request.resource.data.itemTitle is string
+        && request.resource.data.itemTitle.size() > 0
+        && request.resource.data.itemTitle.size() <= 160
+        && request.resource.data.price is int
+        && request.resource.data.price >= 0
+        && request.resource.data.price <= 10000000
+        && request.resource.data.customerName is string
+        && request.resource.data.customerName.size() > 0
+        && request.resource.data.customerName.size() <= 100
+        && request.resource.data.phone is string
+        && request.resource.data.phone.size() <= 30
+        && request.resource.data.instagram is string
+        && request.resource.data.instagram.size() <= 100
+        && request.resource.data.address is string
+        && request.resource.data.address.size() <= 1000
+        && request.resource.data.notes is string
+        && request.resource.data.notes.size() <= 2000
+        && request.resource.data.status == 'Pending'
+        && request.resource.data.paymentStatus
+          == (request.resource.data.price > 0 ? 'unverified' : 'not_required')
+        && request.resource.data.upiId
+          == (request.resource.data.price > 0 ? 'poonam9650@naviaxis' : '')
+        && request.resource.data.createdAt is timestamp;
+
+      allow get, list: if isOwner();
+      allow update: if isOwner()
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['status', 'paymentStatus'])
+        && request.resource.data.status in [
+          'Pending', 'Confirmed', 'Shipped', 'Delivered', 'Cancelled'
+        ]
+        && request.resource.data.paymentStatus in [
+          'unverified', 'verified', 'refunded', 'not_required'
+        ];
+      allow delete: if false;
+    }
+  }
+}

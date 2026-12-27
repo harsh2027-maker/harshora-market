@@ -19,6 +19,7 @@ public final class MainActivity extends Activity {
     private static final String SITE_URL =
             "https://harsh2027-maker.github.io/harshora-market/";
     private static final String SITE_HOST = "harsh2027-maker.github.io";
+    private static final String STORE_UPI_ID = "poonam9650@naviaxis";
 
     private WebView webView;
 
@@ -76,6 +77,16 @@ public final class MainActivity extends Activity {
                     startActivity(new Intent(Intent.ACTION_VIEW, uri));
                 } catch (ActivityNotFoundException exception) {
                     Toast.makeText(MainActivity.this, "No browser app is available.", Toast.LENGTH_SHORT)
+                            .show();
+                }
+            } else if ("upi".equalsIgnoreCase(uri.getScheme())
+                    && "pay".equalsIgnoreCase(uri.getHost())
+                    && STORE_UPI_ID.equals(uri.getQueryParameter("pa"))) {
+                try {
+                    Intent paymentIntent = new Intent(Intent.ACTION_VIEW, uri);
+                    startActivity(Intent.createChooser(paymentIntent, "Pay with UPI app"));
+                } catch (ActivityNotFoundException exception) {
+                    Toast.makeText(MainActivity.this, "No UPI app is available.", Toast.LENGTH_SHORT)
                             .show();
                 }
             }
