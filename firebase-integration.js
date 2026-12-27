@@ -130,6 +130,8 @@ function beginProductEdit(product) {
   form.elements.size.value = product.size || "";
   form.elements.medium.value = product.medium || "";
   form.elements.image.value = product.image || "";
+  updateProductImagePreview(product.image || "");
+  form.elements.imageFile.value = "";
   adminModal.querySelector("#firebase-product-form-title").textContent = `Edit: ${product.title}`;
   adminModal.querySelector("#firebase-product-cancel").classList.remove("hidden");
   form.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -426,7 +428,13 @@ function buildAdminUi() {
             </select>
             <input name="size" required maxlength="100" placeholder="Size (e.g. A3)" class="rounded-lg border border-white/15 bg-espresso px-3 py-2">
             <input name="medium" required maxlength="120" placeholder="Medium (e.g. Graphite on paper)" class="rounded-lg border border-white/15 bg-espresso px-3 py-2">
-            <input name="image" required maxlength="600000" placeholder="Image URL (https://...) or existing image" class="rounded-lg border border-white/15 bg-espresso px-3 py-2 sm:col-span-2">
+            <label class="flex cursor-pointer items-center justify-center rounded-lg border border-gold/40 px-3 py-3 text-sm text-goldlight hover:bg-gold/10">
+              Choose image from this device / PC
+              <input name="imageFile" type="file" accept="image/*" class="sr-only">
+            </label>
+            <input name="image" maxlength="600000" placeholder="Or paste an image URL (https://...)" class="rounded-lg border border-white/15 bg-espresso px-3 py-2">
+            <p class="text-xs text-parchment/70 sm:col-span-2">Copy an image, click the image URL box, then press Ctrl+V (or use Choose image). Images are resized and compressed before saving.</p>
+            <img id="firebase-product-image-preview" alt="Product image preview" class="hidden max-h-52 w-auto max-w-full rounded-lg border border-white/10 object-contain sm:col-span-2">
             <div class="flex gap-2 sm:col-span-2">
               <button type="submit" class="btn-gold rounded-lg px-4 py-2">Save product</button>
               <button id="firebase-product-cancel" type="button" class="hidden rounded-lg border border-white/20 px-4 py-2">Cancel edit</button>
@@ -457,6 +465,85 @@ const loginForm = adminModal.querySelector("#firebase-admin-login");
 const adminMessage = adminModal.querySelector("#firebase-admin-message");
 const adminContent = adminModal.querySelector("#firebase-admin-content");
 
+function updateProductImagePreview(image) {
+  const preview = adminModal.querySelector("#firebase-product-image-preview");
+  if (!image) {
+    preview.removeAttribute("src");
+    preview.classList.add("hidden");
+    return;
+  }
+  preview.src = image;
+  preview.classList.remove("hidden");
+}
+
+async function prepareProductImage(file) {
+  if (!file.type.startsWith("image/")) {
+    throw new Error("Choose an image file.");
+  }
+  if (file.size > 20 * 1024 * 1024) {
+    throw new Error("Choose an image smaller than 20 MB.");
+  }
+
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const image = new Image();
+    image.src = objectUrl;
+    await image.decode();
+
+    const canvas = document.createElement("canvas");
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("This browser cannot process the image.");
+
+    let scale = Math.min(1, 1600 / Math.max(image.naturalWidth, image.naturalHeight));
+    for (let attempt = 0; attempt < 12; attempt++) {
+      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+      context.clearRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+
+      for (const quality of [0.82, 0.7, 0.58, 0.46]) {
+        const dataUrl = canvas.toDataURL("image/jpeg", quality);
+        if (dataUrl.length <= 500_000) return dataUrl;
+      }
+      scale *= 0.78;
+    }
+    throw new Error("This image could not be compressed enough. Try a smaller image.");
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+async function useProductImageFile(file) {
+  try {
+    const dataUrl = await prepareProductImage(file);
+    const form = adminModal.querySelector("#firebase-product-form");
+    form.elements.image.value = dataUrl;
+    updateProductImagePreview(dataUrl);
+    setMessage(adminMessage, "Image ready. Save the product to publish it.");
+  } catch (error) {
+    setMessage(adminMessage, `Could not use image: ${error.message}`, true);
+  }
+}
+
+adminModal.querySelector("#firebase-product-form").elements.imageFile.addEventListener(
+  "change",
+  (event) => {
+    const [file] = event.currentTarget.files;
+    if (file) void useProductImageFile(file);
+  },
+);
+adminModal.querySelector("#firebase-product-form").elements.image.addEventListener(
+  "paste",
+  (event) => {
+    const imageItem = Array.from(event.clipboardData?.items || [])
+      .find((item) => item.type.startsWith("image/"));
+    const file = imageItem?.getAsFile();
+    if (!file) return;
+    event.preventDefault();
+    void useProductImageFile(file);
+  },
+);
+
 adminModal.querySelector("#firebase-products-refresh").addEventListener("click", () => {
   void loadProducts().catch((error) =>
     setMessage(adminMessage, `Could not load products: ${error.message}`, true),
@@ -464,7 +551,9 @@ adminModal.querySelector("#firebase-products-refresh").addEventListener("click",
 });
 adminModal.querySelector("#firebase-product-cancel").addEventListener("click", () => {
   editingProductId = null;
-  adminModal.querySelector("#firebase-product-form").reset();
+  const form = adminModal.querySelector("#firebase-product-form");
+  form.reset();
+  updateProductImagePreview("");
   adminModal.querySelector("#firebase-product-form-title").textContent = "Add product";
   adminModal.querySelector("#firebase-product-cancel").classList.add("hidden");
 });
@@ -480,6 +569,10 @@ adminModal.querySelector("#firebase-product-form").addEventListener("submit", as
   const form = event.currentTarget;
   const submit = form.querySelector('button[type="submit"]');
   const image = form.elements.image.value.trim();
+  if (!image) {
+    setMessage(adminMessage, "Choose an image from your device, paste one, or enter an image URL.", true);
+    return;
+  }
   const isImageData = /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(image);
   let isHttpsImage = false;
   try {
@@ -522,6 +615,7 @@ adminModal.querySelector("#firebase-product-form").addEventListener("submit", as
     await saveProduct(product);
     editingProductId = null;
     form.reset();
+    updateProductImagePreview("");
     adminModal.querySelector("#firebase-product-form-title").textContent = "Add product";
     adminModal.querySelector("#firebase-product-cancel").classList.add("hidden");
     await loadProducts();
