@@ -1,18 +1,18 @@
 # HARSHORA MARKET Android app
 
-This Android app opens the live HARSHORA MARKET site in a WebView. The site stays current without rebuilding the app. Links to other HTTPS websites open in the phone's browser.
+This is a native Android app with native screens for the artwork catalog, custom commissions, video-editing requests, YouTube courses, help, and owner store management. Catalog products and customer orders use the HARSHORA MARKET Firebase project. YouTube, Instagram, and the website open in their respective apps or the phone's browser.
 
-Artwork checkout opens a UPI app for `poonam9650@naviaxis`. Payment is not automatically verified; the store owner must confirm receipt before processing an order.
+Artwork checkout records an order and can open a UPI app for `poonam9650@naviaxis`. Payment is not automatically verified; the store owner must confirm receipt before processing an order. The app does not collect course payments.
 
 ## Test build
 
 The `Build Android APK` workflow builds a debug APK on each relevant push. Open the repository's **Actions** tab, select the latest successful run, and download the `harshora-market-debug-apk` artifact. Extract the APK and install it on an Android phone. Android may ask you to allow installation from the browser or file manager used to open it.
 
-The debug APK is for testing only. Do not share it as the public release or upload it to Google Play.
+The debug APK is for testing and direct sharing only. It is not a Play Store release. Android may show a Play Protect or unknown-app warning for APKs installed outside Google Play; the app cannot control or guarantee those warnings.
 
 ## Prepare a signed Play release
 
-The workflow builds a signed Android App Bundle (AAB) and APK only after you configure your private upload key. Google Play approval is not guaranteed; the current app reuses the website in a WebView, so Play may decide it does not provide enough app-specific value.
+The workflow builds a signed Android App Bundle (AAB) and APK only after you configure your private upload key. Google Play approval is not guaranteed; complete Play Console enrollment, app listing, privacy/data-safety declarations, testing, and review before treating it as published.
 
 1. On a private computer, create a permanent upload key with `keytool -genkeypair -v -keystore harshora-upload.jks -keyalg RSA -keysize 4096 -validity 10000 -alias harshora-upload`. Keep the `.jks` file and passwords private and make a secure backup. Never commit or send them in chat.
 2. In the GitHub repository, open **Settings → Secrets and variables → Actions**. Add secrets named `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEY_ALIAS`, `ANDROID_KEYSTORE_PASSWORD`, and `ANDROID_KEY_PASSWORD`. `ANDROID_KEYSTORE_BASE64` is the base64 encoding of the keystore file.

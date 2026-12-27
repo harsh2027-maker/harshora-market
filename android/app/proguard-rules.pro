@@ -1,1 +1,1 @@
-# The app uses platform WebView and has no reflection-based app dependencies.
+# Native app uses platform APIs and has no reflection-based dependencies.
