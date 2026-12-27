@@ -22,9 +22,159 @@ if (footerDetails) {
   footerDetails.append(privacyLink);
 }
 
+function catalogFromStorefront() {
+  return typeof window.harshoraGetCatalog === "function"
+    ? window.harshoraGetCatalog()
+    : [];
+}
+
+function updateStorefrontCatalog() {
+  if (typeof window.harshoraReplaceCatalog === "function") {
+    window.harshoraReplaceCatalog(products);
+  }
+}
+
+async function loadProducts() {
+  const result = await firestoreRequest("products?pageSize=100");
+  products = (result.documents || []).map((document) => ({
+    ...fromFirestoreFields(document.fields || {}),
+    id: document.name.split("/").pop(),
+    documentName: document.name,
+  }));
+  products.sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
+
+  if (activeAdmin && products.length === 0) {
+    const defaults = catalogFromStorefront();
+    if (defaults.length) {
+      setMessage(adminMessage, "Setting up the shared catalog…");
+      for (const product of defaults) {
+        await saveProduct({ ...product, id: String(product.id) });
+      }
+      return loadProducts();
+    }
+  }
+
+  renderProducts();
+  if (products.length) updateStorefrontCatalog();
+}
+
+function renderProducts() {
+  const container = adminModal.querySelector("#firebase-admin-products-list");
+  if (!products.length) {
+    container.textContent = "No products in the shared catalog yet.";
+    return;
+  }
+  container.replaceChildren(
+    ...products.map((product) => {
+      const card = document.createElement("article");
+      card.className = "flex items-center gap-3 rounded-xl border border-white/15 bg-obsidian p-3";
+      if (product.image) {
+        const image = document.createElement("img");
+        image.src = product.image;
+        image.alt = "";
+        image.className = "h-14 w-14 rounded-lg object-cover";
+        image.referrerPolicy = "no-referrer";
+        card.append(image);
+      }
+      const details = document.createElement("div");
+      details.className = "min-w-0 flex-1";
+      const title = document.createElement("p");
+      title.className = "truncate font-medium";
+      title.textContent = product.title || "Untitled product";
+      const description = document.createElement("p");
+      description.className = "text-xs text-parchment/70";
+      description.textContent =
+        `${product.category || ""} · ₹${Number(product.price || 0).toLocaleString("en-IN")} · ${product.status || "Available"}`;
+      details.append(title, description);
+      const edit = document.createElement("button");
+      edit.type = "button";
+      edit.className = "rounded-lg border border-white/20 px-3 py-2 text-sm";
+      edit.textContent = "Edit";
+      edit.addEventListener("click", () => beginProductEdit(product));
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "rounded-lg border border-red-400/40 px-3 py-2 text-sm text-red-200";
+      remove.textContent = "Delete";
+      remove.addEventListener("click", async () => {
+        if (!window.confirm(`Delete "${product.title}" from the catalog?`)) return;
+        remove.disabled = true;
+        try {
+          await deleteProduct(product);
+          await loadProducts();
+          setMessage(adminMessage, "Product deleted.");
+        } catch (error) {
+          setMessage(adminMessage, `Could not delete product: ${error.message}`, true);
+          remove.disabled = false;
+        }
+      });
+      card.append(details, edit, remove);
+      return card;
+    }),
+  );
+}
+
+function beginProductEdit(product) {
+  editingProductId = product.id;
+  const form = adminModal.querySelector("#firebase-product-form");
+  form.elements.title.value = product.title || "";
+  form.elements.price.value = Number(product.price || 0);
+  form.elements.category.value = product.category || "Sketches";
+  form.elements.status.value = product.status || "Available";
+  form.elements.size.value = product.size || "";
+  form.elements.medium.value = product.medium || "";
+  form.elements.image.value = product.image || "";
+  adminModal.querySelector("#firebase-product-form-title").textContent = `Edit: ${product.title}`;
+  adminModal.querySelector("#firebase-product-cancel").classList.remove("hidden");
+  form.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+async function saveProduct(product) {
+  const id = String(product.id);
+  const fields = {
+    title: product.title,
+    price: Number(product.price),
+    category: product.category,
+    status: product.status,
+    size: product.size,
+    medium: product.medium,
+    image: product.image,
+    createdAt: Number(product.createdAt || Date.now()),
+  };
+  const body = JSON.stringify({ fields: firestoreFields(fields) });
+
+  if (products.some((item) => item.id === id)) {
+    const updateMask = Object.keys(fields)
+      .map((key) => `updateMask.fieldPaths=${encodeURIComponent(key)}`)
+      .join("&");
+    const document = products.find((item) => item.id === id);
+    const path = document.documentName.split("/").map(encodeURIComponent).join("/");
+    await firestoreRequest(`${path}?${updateMask}`, { method: "PATCH", body }, true);
+  } else {
+    await firestoreRequest(
+      `products?documentId=${encodeURIComponent(id)}`,
+      { method: "POST", body },
+      true,
+    );
+  }
+}
+
+async function deleteProduct(product) {
+  const token = await getIdToken();
+  if (!token) throw new Error("Please sign in again.");
+  const path = product.documentName.split("/").map(encodeURIComponent).join("/");
+  await responseJson(
+    await fetch(`${DB_BASE}/${path}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+  );
+}
+
 let authSession = readSession();
 let activeAdmin = false;
 let orders = [];
+let products = [];
+let editingProductId = null;
 
 function readSession() {
   try {
@@ -78,6 +228,81 @@ async function getIdToken() {
     localId: result.user_id,
     email: authSession.email,
   });
+  adminModal.querySelector("#firebase-products-refresh").addEventListener("click", () => {
+    void loadProducts().catch((error) =>
+      setMessage(adminMessage, `Could not load products: ${error.message}`, true),
+    );
+  });
+  adminModal.querySelector("#firebase-product-cancel").addEventListener("click", () => {
+    editingProductId = null;
+    adminModal.querySelector("#firebase-product-form").reset();
+    adminModal.querySelector("#firebase-product-form-title").textContent = "Add product";
+    adminModal.querySelector("#firebase-product-cancel").classList.add("hidden");
+  });
+  adminModal.querySelector("#firebase-admin-tabs").addEventListener("click", (event) => {
+    const button = event.target.closest("[data-admin-tab]");
+    if (!button) return;
+    const showProducts = button.dataset.adminTab === "products";
+    adminModal.querySelector("#firebase-admin-products").classList.toggle("hidden", !showProducts);
+    adminModal.querySelector("#firebase-admin-orders-section").classList.toggle("hidden", showProducts);
+  });
+  adminModal.querySelector("#firebase-product-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const submit = form.querySelector('button[type="submit"]');
+    const image = form.elements.image.value.trim();
+    const isImageData = /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(image);
+    let isHttpsImage = false;
+    try {
+      const url = new URL(image);
+      isHttpsImage = url.protocol === "https:" && !/["'<>]/.test(image);
+    } catch {
+      isHttpsImage = false;
+    }
+    if (!isHttpsImage && !isImageData) {
+      setMessage(adminMessage, "Use an HTTPS image link or an existing artwork image.", true);
+      return;
+    }
+    if (isImageData && image.length > 600_000) {
+      setMessage(adminMessage, "That image is too large for Firestore. Use a smaller image or HTTPS image link.", true);
+      return;
+    }
+    const textValues = [
+      form.elements.title.value,
+      form.elements.size.value,
+      form.elements.medium.value,
+    ];
+    if (textValues.some((value) => /[<>"]/.test(value))) {
+      setMessage(adminMessage, "Product name, size, and medium cannot contain <, >, or double quotes.", true);
+      return;
+    }
+    submit.disabled = true;
+    try {
+      const existing = products.find((item) => item.id === editingProductId);
+      const product = {
+        id: editingProductId || `product-${makeOrderId()}`,
+        title: form.elements.title.value.trim(),
+        price: Number(form.elements.price.value),
+        category: form.elements.category.value,
+        status: form.elements.status.value,
+        size: form.elements.size.value.trim(),
+        medium: form.elements.medium.value.trim(),
+        image,
+        createdAt: existing?.createdAt || Date.now(),
+      };
+      await saveProduct(product);
+      editingProductId = null;
+      form.reset();
+      adminModal.querySelector("#firebase-product-form-title").textContent = "Add product";
+      adminModal.querySelector("#firebase-product-cancel").classList.add("hidden");
+      await loadProducts();
+      setMessage(adminMessage, "Product saved and shared with the storefront.");
+    } catch (error) {
+      setMessage(adminMessage, `Could not save product: ${error.message}`, true);
+    } finally {
+      submit.disabled = false;
+    }
+  });
   return authSession.idToken;
 }
 
@@ -115,7 +340,7 @@ function firestoreFields(value) {
       .filter(([, item]) => item !== undefined)
       .map(([key, item]) => [
         key,
-        key === "createdAt"
+        key === "createdAt" && typeof item === "string"
           ? { timestampValue: item }
           : firestoreValue(item),
       ]),
@@ -227,7 +452,7 @@ function buildAdminUi() {
   modal.innerHTML = `
     <section class="w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-3xl border border-gold/40 bg-espresso p-6 text-ivory shadow-2xl">
       <header class="mb-5 flex items-center justify-between">
-        <div><p class="text-xs uppercase tracking-widest text-gold">Secure store admin</p><h2 class="font-serif text-2xl">Shared Orders</h2></div>
+        <div><p class="text-xs uppercase tracking-widest text-gold">Secure store admin</p><h2 class="font-serif text-2xl">Manage Store</h2></div>
         <button id="firebase-admin-close" type="button" class="rounded-full border border-white/20 px-3 py-2">Close</button>
       </header>
       <form id="firebase-admin-login" class="space-y-3">
@@ -238,12 +463,43 @@ function buildAdminUi() {
       </form>
       <p id="firebase-admin-message" role="status" class="mt-4 text-sm"></p>
       <div id="firebase-admin-content" class="mt-5 hidden">
-        <div id="firebase-admin-setup" class="mb-4 hidden rounded-xl border border-amber-400/40 bg-amber-950/30 p-4 text-sm text-amber-100"></div>
+        <div id="firebase-admin-setup" class="mb-4 hidden whitespace-pre-line rounded-xl border border-amber-400/40 bg-amber-950/30 p-4 text-sm text-amber-100"></div>
+        <div id="firebase-admin-tabs" class="mb-4 flex gap-2">
+          <button type="button" data-admin-tab="products" class="rounded-lg border border-gold/50 px-3 py-2 text-sm">Products</button>
+          <button type="button" data-admin-tab="orders" class="rounded-lg border border-white/20 px-3 py-2 text-sm">Orders</button>
+        </div>
+        <section id="firebase-admin-products">
+          <form id="firebase-product-form" class="mb-5 grid gap-3 rounded-xl border border-white/15 bg-obsidian p-4 sm:grid-cols-2">
+            <h3 id="firebase-product-form-title" class="font-medium sm:col-span-2">Add product</h3>
+            <input name="title" required maxlength="160" placeholder="Product name" class="rounded-lg border border-white/15 bg-espresso px-3 py-2">
+            <input name="price" required type="number" min="0" max="10000000" step="1" placeholder="Price (₹)" class="rounded-lg border border-white/15 bg-espresso px-3 py-2">
+            <select name="category" required class="rounded-lg border border-white/15 bg-espresso px-3 py-2">
+              <option>Sketches</option><option>Paintings</option><option>Portraits</option><option>Mandalas</option><option>Watercolors</option><option>Digital Art</option>
+            </select>
+            <select name="status" required class="rounded-lg border border-white/15 bg-espresso px-3 py-2">
+              <option>Available</option><option>Sold</option>
+            </select>
+            <input name="size" required maxlength="100" placeholder="Size (e.g. A3)" class="rounded-lg border border-white/15 bg-espresso px-3 py-2">
+            <input name="medium" required maxlength="120" placeholder="Medium (e.g. Graphite on paper)" class="rounded-lg border border-white/15 bg-espresso px-3 py-2">
+            <input name="image" required maxlength="600000" placeholder="Image URL (https://...) or existing image" class="rounded-lg border border-white/15 bg-espresso px-3 py-2 sm:col-span-2">
+            <div class="flex gap-2 sm:col-span-2">
+              <button type="submit" class="btn-gold rounded-lg px-4 py-2">Save product</button>
+              <button id="firebase-product-cancel" type="button" class="hidden rounded-lg border border-white/20 px-4 py-2">Cancel edit</button>
+            </div>
+          </form>
+          <div class="mb-3 flex items-center justify-between gap-3">
+            <h3 class="font-medium">Products</h3>
+            <button id="firebase-products-refresh" class="rounded-lg border border-white/20 px-3 py-2 text-sm" type="button">Refresh products</button>
+          </div>
+          <div id="firebase-admin-products-list" class="space-y-3"></div>
+        </section>
+        <section id="firebase-admin-orders-section" class="hidden">
         <div class="mb-3 flex items-center justify-between gap-3">
           <p id="firebase-admin-account" class="text-xs text-parchment/70"></p>
           <button id="firebase-admin-refresh" class="rounded-lg border border-white/20 px-3 py-2 text-sm" type="button">Refresh orders</button>
         </div>
         <div id="firebase-admin-orders" class="space-y-3"></div>
+        </section>
         <button id="firebase-admin-signout" class="mt-5 rounded-lg border border-white/20 px-3 py-2 text-sm" type="button">Sign out</button>
       </div>
     </section>`;
@@ -290,7 +546,9 @@ async function verifyAdminSession() {
       const setup = adminModal.querySelector("#firebase-admin-setup");
       setup.classList.remove("hidden");
       setup.textContent =
-        `One-time owner setup: in Firestore create document admins/${uid} with field enabled (boolean) = true. Then press Refresh orders. Only create this document for your own owner account.`;
+        `ONE-TIME OWNER SETUP\n1. Firebase Console → Firestore Database → Data → Start collection.\n2. Collection ID: admins\n3. Document ID: ${uid}\n4. Add field: enabled · type Boolean · value true\n5. Save, sign in again, then press Refresh products.\nOnly make this document for your own owner account.`;
+      loginForm.classList.remove("hidden");
+      adminContent.classList.remove("hidden");
       setMessage(adminMessage, "Owner access is not enabled yet.", true);
       return;
     }
@@ -306,6 +564,7 @@ async function verifyAdminSession() {
       `Signed in as ${authSession.email}`;
     setMessage(adminMessage, "Owner account verified.");
     await loadOrders();
+    await loadProducts();
   } catch (error) {
     setMessage(adminMessage, `Admin sign-in failed: ${error.message}`, true);
   }
@@ -558,3 +817,7 @@ document.getElementById("custom-form").addEventListener(
   },
   true,
 );
+
+void loadProducts().catch((error) => {
+  console.warn("Shared product catalog is unavailable; keeping the bundled catalog.", error);
+});

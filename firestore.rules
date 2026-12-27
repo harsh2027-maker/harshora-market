@@ -16,6 +16,53 @@ service cloud.firestore {
       allow list, create, update, delete: if false;
     }
 
+    match /products/{productId} {
+      allow get, list: if true;
+      allow create: if isOwner()
+        && request.resource.data.keys().hasOnly([
+          'title', 'price', 'category', 'status', 'size', 'medium', 'image', 'createdAt'
+        ])
+        && request.resource.data.title is string
+        && request.resource.data.title.size() > 0
+        && request.resource.data.title.size() <= 160
+        && request.resource.data.price is int
+        && request.resource.data.price >= 0
+        && request.resource.data.price <= 10000000
+        && request.resource.data.category in [
+          'Sketches', 'Paintings', 'Portraits', 'Mandalas', 'Watercolors', 'Digital Art'
+        ]
+        && request.resource.data.status in ['Available', 'Sold']
+        && request.resource.data.size is string
+        && request.resource.data.size.size() <= 100
+        && request.resource.data.medium is string
+        && request.resource.data.medium.size() <= 120
+        && request.resource.data.image is string
+        && request.resource.data.image.size() <= 600000
+        && request.resource.data.createdAt is int;
+      allow update: if isOwner()
+        && request.resource.data.keys().hasOnly([
+          'title', 'price', 'category', 'status', 'size', 'medium', 'image', 'createdAt'
+        ])
+        && request.resource.data.title is string
+        && request.resource.data.title.size() > 0
+        && request.resource.data.title.size() <= 160
+        && request.resource.data.price is int
+        && request.resource.data.price >= 0
+        && request.resource.data.price <= 10000000
+        && request.resource.data.category in [
+          'Sketches', 'Paintings', 'Portraits', 'Mandalas', 'Watercolors', 'Digital Art'
+        ]
+        && request.resource.data.status in ['Available', 'Sold']
+        && request.resource.data.size is string
+        && request.resource.data.size.size() <= 100
+        && request.resource.data.medium is string
+        && request.resource.data.medium.size() <= 120
+        && request.resource.data.image is string
+        && request.resource.data.image.size() <= 600000
+        && request.resource.data.createdAt is int;
+      allow delete: if isOwner();
+    }
+
     match /orders/{orderId} {
       allow create: if request.resource.data.keys().hasOnly([
           'orderId', 'type', 'itemTitle', 'price', 'customerName', 'phone',

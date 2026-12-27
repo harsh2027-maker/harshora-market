@@ -9,8 +9,8 @@ The Firebase web API key in `firebase-integration.js` identifies the project; it
 3. Under **Authentication → Users**, add the store owner's email and a strong password. Do not share the password with the app or put it in this repository.
 4. Under **Firestore Database**, create the `(default)` database if it does not exist. Deploy the rules in `firestore.rules` using **Firestore → Rules → Publish**. Keep the database in production mode; do not use open test-mode rules.
 5. Open the website's **Manage Store**, sign in with the owner account, and copy the UID shown in the one-time setup message.
-6. In **Firestore → Data**, create collection `admins`; add a document whose document ID is exactly that UID. Add field `enabled`, type **boolean**, value `true`.
-7. Return to **Manage Store** and select **Refresh orders**. Only this authenticated owner document can list orders or mark a UPI payment verified.
+6. In **Firestore → Data**, select **Start collection**. Enter `admins` as the collection ID. Use the UID as the document ID. Add field `enabled`, type **boolean**, value `true`, and save.
+7. Sign in again and select **Refresh products**. The first owner login imports the five bundled starter artworks to the shared catalog. The Products tab then lets the owner add, edit, and delete products; new products appear to every visitor. The Orders tab lists customer orders and lets the owner manually set order/payment status.
 
 The rules let unauthenticated customers create bounded order requests but never read them. Keep owner account access private. If Firebase asks for a paid billing upgrade, stop; do not enable billing to use this setup.
 
@@ -18,8 +18,8 @@ The rules let unauthenticated customers create bounded order requests but never 
 
 Artwork checkout records an order with payment status `unverified` and opens a UPI payment intent for `poonam9650@naviaxis`. UPI transfers are not confirmed by the app. Check the payment in your UPI/bank app and mark it verified in the store dashboard before fulfilling the order. Custom artwork requests do not collect payment until the owner confirms a quote.
 
-Customer details (name, phone, Instagram ID, address, and custom-request notes) are stored in Firestore and visible to the authorized owner. See `privacy.html`.
+Customer details (name, phone, Instagram ID, address, and custom-request notes) are stored in Firestore and visible to the authorized owner. Product data is public to the storefront; only the owner can add, edit, or delete it. See `privacy.html`.
 
 ## Android app distribution
 
-The included GitHub Actions workflow creates a debug APK for testing. A public Play Store release needs a release-signed Android App Bundle, a securely managed signing key, a completed Play Console developer account, a privacy-policy URL, and an accurate Data safety declaration. Do not upload the debug APK as a Play Store release.
+The included GitHub Actions workflow creates a debug APK for testing. The signed release workflow requires a private upload key configured as GitHub Actions secrets and `BUILD_RELEASE=true`. A public Play Store release also needs a completed Play Console developer account, a privacy-policy URL, store listing assets, and accurate Data safety/content-rating declarations. Play review may reject a basic WebView wrapper; approval is not guaranteed.
