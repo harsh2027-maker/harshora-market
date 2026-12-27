@@ -55,7 +55,14 @@ async function loadProducts() {
   }
 
   renderProducts();
-  if (products.length) updateStorefrontCatalog();
+  if (products.length) {
+    try {
+      updateStorefrontCatalog();
+    } catch (error) {
+      console.error("Could not render the shared catalog; keeping the previous storefront.", error);
+      setMessage(adminMessage, `Products loaded, but storefront could not display them: ${error.message}`, true);
+    }
+  }
 }
 
 function renderProducts() {
@@ -142,13 +149,26 @@ async function saveProduct(product) {
   };
   const body = JSON.stringify({ fields: firestoreFields(fields) });
 
-  if (products.some((item) => item.id === id)) {
-    const updateMask = Object.keys(fields)
+  const existing = products.find((item) => item.id === id);
+  if (existing) {
+    const changedFields = Object.fromEntries(
+      Object.entries(fields).filter(
+        ([key, value]) => key !== "createdAt" && value !== existing[key],
+      ),
+    );
+    if (Object.keys(changedFields).length === 0) return;
+    const updateMask = Object.keys(changedFields)
       .map((key) => `updateMask.fieldPaths=${encodeURIComponent(key)}`)
       .join("&");
-    const document = products.find((item) => item.id === id);
-    const path = document.documentName.split("/").map(encodeURIComponent).join("/");
-    await firestoreRequest(`${path}?${updateMask}`, { method: "PATCH", body }, true);
+    const path = existing.documentName.split("/").map(encodeURIComponent).join("/");
+    await firestoreRequest(
+      `${path}?${updateMask}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({ fields: firestoreFields(changedFields) }),
+      },
+      true,
+    );
   } else {
     await firestoreRequest(
       `products?documentId=${encodeURIComponent(id)}`,
@@ -200,7 +220,7 @@ async function responseJson(response) {
   const body = await response.json().catch(() => ({}));
   if (!response.ok) {
     const message = body.error?.message || `Request failed (${response.status})`;
-    throw new Error(message.replaceAll("_", " ").toLowerCase());
+    throw new Error(`${message.replaceAll("_", " ").toLowerCase()} (HTTP ${response.status})`);
   }
   return body;
 }

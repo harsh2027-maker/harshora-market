@@ -2156,7 +2156,7 @@ lucide.createIcons({icons});\``);if(typeof document>"u")throw new Error("`create
   if(samples.has(i.getAttribute('src'))&&i.clientWidth!==44){ if(!has){if(getComputedStyle(p).position==='static')p.style.position='relative';const s=document.createElement('span');s.className='ai-tag';s.textContent='AI sample';p.appendChild(s);} } else if(has) has.remove();});}
  tag(); new MutationObserver(tag).observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['src']});
  window.harshoraGetCatalog=()=>artworks.map(a=>({...a}));
- window.harshoraReplaceCatalog=items=>{artworks=items.map(a=>({...a}));renderShowcase();renderCategoryFilters();renderGallery();syncBranding();};
+ window.harshoraReplaceCatalog=items=>{if(!Array.isArray(items)||items.some(a=>!a||typeof a.id!=='string'||typeof a.title!=='string'||typeof a.medium!=='string'||typeof a.category!=='string'||typeof a.image!=='string'||!Number.isFinite(Number(a.price))))throw new Error('A product is missing required catalog fields.');const previous=artworks;artworks=items.map(a=>({...a}));try{renderShowcase();renderCategoryFilters();renderGallery();syncBranding();}catch(error){artworks=previous;renderShowcase();renderCategoryFilters();renderGallery();syncBranding();throw error;}};
 })();
 </script>
   <script type="module" src="./firebase-integration.js"></script>
