@@ -39,7 +39,7 @@ async function loadProducts() {
   products = (result.documents || []).map((document) => ({
     ...fromFirestoreFields(document.fields || {}),
     id: document.name.split("/").pop(),
-    documentName: document.name,
+    documentName: document.name.split("/documents/")[1],
   }));
   products.sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
 
@@ -365,30 +365,35 @@ function showOrderConfirmation(order, summary) {
 
   let payment = document.getElementById("upi-payment-link");
   if (!payment) {
-    payment = document.createElement("a");
+    payment = document.createElement("button");
+    payment.type = "button";
     payment.id = "upi-payment-link";
     payment.className =
       "btn-gold w-full py-3 rounded-xl text-xs uppercase tracking-wider flex items-center justify-center";
-    payment.textContent = "Pay with UPI app";
-    payment.target = "_self";
     box.insertBefore(payment, box.querySelector(".js-ig-link"));
   }
+  document.getElementById("upi-manual-note")?.remove();
+  payment.hidden = !(order.price > 0);
+  payment.style.display = order.price > 0 ? "" : "none";
+  if (!(order.price > 0)) return;
 
-  if (order.price > 0) {
-    payment.href = upiPaymentUrl(order);
-    payment.hidden = false;
-    const note = document.createElement("p");
-    note.id = "upi-manual-note";
-    note.className = "text-xs text-parchment/80";
-    note.textContent =
-      "Payment is not confirmed automatically. The store will verify your UPI payment before processing the order.";
-    const oldNote = document.getElementById("upi-manual-note");
-    if (oldNote) oldNote.remove();
-    box.insertBefore(note, box.querySelector(".js-ig-link"));
-  } else {
-    payment.hidden = true;
-    document.getElementById("upi-manual-note")?.remove();
-  }
+  payment.textContent = "Copy UPI ID";
+  payment.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(UPI_ID);
+      payment.textContent = "UPI ID copied";
+    } catch {
+      payment.textContent = "Copy not available. Type the UPI ID shown below";
+    }
+  };
+  const note = document.createElement("p");
+  note.id = "upi-manual-note";
+  note.className = "text-xs text-parchment/80";
+  note.style.userSelect = "text";
+  note.textContent =
+    `Open your UPI app, choose "Pay to UPI ID", and send ₹${order.price} to ${UPI_ID}. ` +
+    "Then send the transaction ID (UTR) on Instagram DM. The store verifies payment before processing the order.";
+  box.insertBefore(note, box.querySelector(".js-ig-link"));
 }
 
 function buildAdminUi() {
@@ -717,7 +722,7 @@ async function loadOrders() {
   );
   orders = (result.documents || []).map((document) => {
     const values = fromFirestoreFields(document.fields || {});
-    return { ...values, documentName: document.name };
+    return { ...values, documentName: document.name.split("/documents/")[1] };
   });
   renderOrders();
 }
