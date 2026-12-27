@@ -248,81 +248,6 @@ async function getIdToken() {
     localId: result.user_id,
     email: authSession.email,
   });
-  adminModal.querySelector("#firebase-products-refresh").addEventListener("click", () => {
-    void loadProducts().catch((error) =>
-      setMessage(adminMessage, `Could not load products: ${error.message}`, true),
-    );
-  });
-  adminModal.querySelector("#firebase-product-cancel").addEventListener("click", () => {
-    editingProductId = null;
-    adminModal.querySelector("#firebase-product-form").reset();
-    adminModal.querySelector("#firebase-product-form-title").textContent = "Add product";
-    adminModal.querySelector("#firebase-product-cancel").classList.add("hidden");
-  });
-  adminModal.querySelector("#firebase-admin-tabs").addEventListener("click", (event) => {
-    const button = event.target.closest("[data-admin-tab]");
-    if (!button) return;
-    const showProducts = button.dataset.adminTab === "products";
-    adminModal.querySelector("#firebase-admin-products").classList.toggle("hidden", !showProducts);
-    adminModal.querySelector("#firebase-admin-orders-section").classList.toggle("hidden", showProducts);
-  });
-  adminModal.querySelector("#firebase-product-form").addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const submit = form.querySelector('button[type="submit"]');
-    const image = form.elements.image.value.trim();
-    const isImageData = /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(image);
-    let isHttpsImage = false;
-    try {
-      const url = new URL(image);
-      isHttpsImage = url.protocol === "https:" && !/["'<>]/.test(image);
-    } catch {
-      isHttpsImage = false;
-    }
-    if (!isHttpsImage && !isImageData) {
-      setMessage(adminMessage, "Use an HTTPS image link or an existing artwork image.", true);
-      return;
-    }
-    if (isImageData && image.length > 600_000) {
-      setMessage(adminMessage, "That image is too large for Firestore. Use a smaller image or HTTPS image link.", true);
-      return;
-    }
-    const textValues = [
-      form.elements.title.value,
-      form.elements.size.value,
-      form.elements.medium.value,
-    ];
-    if (textValues.some((value) => /[<>"]/.test(value))) {
-      setMessage(adminMessage, "Product name, size, and medium cannot contain <, >, or double quotes.", true);
-      return;
-    }
-    submit.disabled = true;
-    try {
-      const existing = products.find((item) => item.id === editingProductId);
-      const product = {
-        id: editingProductId || `product-${makeOrderId()}`,
-        title: form.elements.title.value.trim(),
-        price: Number(form.elements.price.value),
-        category: form.elements.category.value,
-        status: form.elements.status.value,
-        size: form.elements.size.value.trim(),
-        medium: form.elements.medium.value.trim(),
-        image,
-        createdAt: existing?.createdAt || Date.now(),
-      };
-      await saveProduct(product);
-      editingProductId = null;
-      form.reset();
-      adminModal.querySelector("#firebase-product-form-title").textContent = "Add product";
-      adminModal.querySelector("#firebase-product-cancel").classList.add("hidden");
-      await loadProducts();
-      setMessage(adminMessage, "Product saved and shared with the storefront.");
-    } catch (error) {
-      setMessage(adminMessage, `Could not save product: ${error.message}`, true);
-    } finally {
-      submit.disabled = false;
-    }
-  });
   return authSession.idToken;
 }
 
@@ -531,6 +456,82 @@ const adminModal = buildAdminUi();
 const loginForm = adminModal.querySelector("#firebase-admin-login");
 const adminMessage = adminModal.querySelector("#firebase-admin-message");
 const adminContent = adminModal.querySelector("#firebase-admin-content");
+
+adminModal.querySelector("#firebase-products-refresh").addEventListener("click", () => {
+  void loadProducts().catch((error) =>
+    setMessage(adminMessage, `Could not load products: ${error.message}`, true),
+  );
+});
+adminModal.querySelector("#firebase-product-cancel").addEventListener("click", () => {
+  editingProductId = null;
+  adminModal.querySelector("#firebase-product-form").reset();
+  adminModal.querySelector("#firebase-product-form-title").textContent = "Add product";
+  adminModal.querySelector("#firebase-product-cancel").classList.add("hidden");
+});
+adminModal.querySelector("#firebase-admin-tabs").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-admin-tab]");
+  if (!button) return;
+  const showProducts = button.dataset.adminTab === "products";
+  adminModal.querySelector("#firebase-admin-products").classList.toggle("hidden", !showProducts);
+  adminModal.querySelector("#firebase-admin-orders-section").classList.toggle("hidden", showProducts);
+});
+adminModal.querySelector("#firebase-product-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const submit = form.querySelector('button[type="submit"]');
+  const image = form.elements.image.value.trim();
+  const isImageData = /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(image);
+  let isHttpsImage = false;
+  try {
+    const url = new URL(image);
+    isHttpsImage = url.protocol === "https:" && !/["'<>]/.test(image);
+  } catch {
+    isHttpsImage = false;
+  }
+  if (!isHttpsImage && !isImageData) {
+    setMessage(adminMessage, "Use an HTTPS image link or an existing artwork image.", true);
+    return;
+  }
+  if (isImageData && image.length > 600_000) {
+    setMessage(adminMessage, "That image is too large for Firestore. Use a smaller image or HTTPS image link.", true);
+    return;
+  }
+  const textValues = [
+    form.elements.title.value,
+    form.elements.size.value,
+    form.elements.medium.value,
+  ];
+  if (textValues.some((value) => /[<>"]/.test(value))) {
+    setMessage(adminMessage, "Product name, size, and medium cannot contain <, >, or double quotes.", true);
+    return;
+  }
+  submit.disabled = true;
+  try {
+    const existing = products.find((item) => item.id === editingProductId);
+    const product = {
+      id: editingProductId || `product-${makeOrderId()}`,
+      title: form.elements.title.value.trim(),
+      price: Number(form.elements.price.value),
+      category: form.elements.category.value,
+      status: form.elements.status.value,
+      size: form.elements.size.value.trim(),
+      medium: form.elements.medium.value.trim(),
+      image,
+      createdAt: existing?.createdAt || Date.now(),
+    };
+    await saveProduct(product);
+    editingProductId = null;
+    form.reset();
+    adminModal.querySelector("#firebase-product-form-title").textContent = "Add product";
+    adminModal.querySelector("#firebase-product-cancel").classList.add("hidden");
+    await loadProducts();
+    setMessage(adminMessage, "Product saved and shared with the storefront.");
+  } catch (error) {
+    setMessage(adminMessage, `Could not save product: ${error.message}`, true);
+  } finally {
+    submit.disabled = false;
+  }
+});
 
 function openAdmin() {
   adminModal.classList.remove("hidden");
