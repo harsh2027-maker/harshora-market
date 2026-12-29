@@ -133,7 +133,10 @@ public final class MainActivity extends Activity {
         intro.setBackgroundColor(PANEL);
         content.addView(intro);
 
+        content.addView(text("Damage policy: Parcel kholte waqt video banaiye. Damage ho to 24 ghante ke andar video ke saath Instagram DM karein. Jaanch ke baad replacement ya refund diya jayega.", 13, GOLD));
+
         addButton("Browse Art Gallery", this::showStore);
+        addButton("My Orders", this::showMyOrders);
         addButton("Request Custom Art", this::showCustomArt);
         addButton("Explore Courses", this::showCourses);
         addButton("Video Editing Service", this::showEditing);
@@ -145,6 +148,41 @@ public final class MainActivity extends Activity {
         TextView note = text("A native Android experience. Orders are saved securely to the store database. UPI payments require manual confirmation by the owner.", 12, Color.LTGRAY);
         note.setPadding(dp(4), dp(14), dp(4), dp(18));
         content.addView(note);
+    }
+
+    private void showMyOrders() {
+        beginScreen("My Orders", "Orders placed from this phone.");
+        String saved = getSharedPreferences("my_orders", MODE_PRIVATE).getString("ids", "");
+        if (saved.isEmpty()) {
+            content.addView(text("No orders yet.", 15, CREAM));
+            return;
+        }
+        addButton("Refresh", this::showMyOrders);
+        LinearLayout list = content;
+        runNetwork("Loading your orders…", () -> {
+            List<FirebaseStore.StoreOrder> found = new ArrayList<>();
+            for (String id : saved.split(",")) found.add(store.getOrder(id));
+            return found;
+        }, found -> {
+            if (list != content) return;
+            for (FirebaseStore.StoreOrder order : found) {
+                LinearLayout card = card();
+                card.addView(text(order.title + " · " + formatPrice(order.price), 16, CREAM));
+                card.addView(text("Order ID: " + order.id, 11, Color.LTGRAY));
+                if ("Cancelled".equals(order.status)) {
+                    card.addView(text("Order cancelled", 14, Color.LTGRAY));
+                } else {
+                    String[] keys = {"Pending", "Confirmed", "Shipped", "Delivered"};
+                    String[] labels = {"Order placed", "Order confirmed", "Dispatched", "Delivered"};
+                    int reached = java.util.Arrays.asList(keys).indexOf(order.status);
+                    for (int i = 0; i < keys.length; i++) {
+                        card.addView(text((i <= reached ? "● " : "○ ") + labels[i], 14,
+                                i <= reached ? GOLD : Color.GRAY));
+                    }
+                }
+                list.addView(card);
+            }
+        });
     }
 
     private void showStore() {
@@ -604,11 +642,23 @@ public final class MainActivity extends Activity {
         runNetwork("Saving your request…", () -> store.createOrder(
                 type, title, price, name.trim(), phone.trim(), instagram.trim(),
                 address.trim(), notes.trim()), order -> {
+            android.content.SharedPreferences prefs = getSharedPreferences("my_orders", MODE_PRIVATE);
+            String earlier = prefs.getString("ids", "");
+            prefs.edit().putString("ids", earlier.isEmpty() ? order.id : order.id + "," + earlier).apply();
+            ImageView qr = null;
+            if (price > 0) {
+                qr = new ImageView(this);
+                qr.setImageResource(R.drawable.upi_qr);
+                qr.setAdjustViewBounds(true);
+                qr.setMaxHeight(dp(300));
+                qr.setContentDescription("UPI payment QR code");
+            }
             new AlertDialog.Builder(this)
                     .setTitle("Request saved")
+                    .setView(qr)
                     .setMessage("Order ID: " + order.id + "\n"
                             + (price > 0
-                            ? "Payment is not confirmed automatically. Pay only after confirming details with the owner."
+                            ? "Payment is not confirmed automatically. Pay only after confirming details with the owner. Scan the QR and enter ₹" + price + ", or tap Open UPI."
                             : "The owner will contact you to confirm availability and pricing."))
                     .setNegativeButton("Close", null)
                     .setPositiveButton(price > 0 ? "Open UPI" : "Instagram", (dialog, which) -> {

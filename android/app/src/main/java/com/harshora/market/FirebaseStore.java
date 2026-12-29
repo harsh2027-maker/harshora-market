@@ -235,6 +235,23 @@ final class FirebaseStore {
         return order;
     }
 
+    StoreOrder getOrder(String id) throws Exception {
+        JSONObject f = request(DOCUMENTS + "/orders/" + Uri.encode(id), "GET", null, null)
+                .getJSONObject("fields");
+        StoreOrder order = new StoreOrder();
+        order.id = id;
+        order.title = str(f, "itemTitle");
+        order.status = str(f, "status");
+        JSONObject price = f.optJSONObject("price");
+        order.price = price == null ? 0 : price.optInt("integerValue");
+        return order;
+    }
+
+    private static String str(JSONObject fields, String key) {
+        JSONObject value = fields.optJSONObject(key);
+        return value == null ? "" : value.optString("stringValue");
+    }
+
     Product saveProduct(Product product, AuthSession session) throws Exception {
         if (product.id == null || product.id.isEmpty()) {
             product.id = "product-" + UUID.randomUUID().toString();
